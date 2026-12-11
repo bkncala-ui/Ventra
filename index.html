@@ -1843,7 +1843,7 @@ const ACT={
  addDeal:()=>{const n=S.ui.nd;if(!n||!n.title.trim()){toast('Add a title');return}S.deals.unshift({id:'my'+Date.now(),kind:n.kind,title:n.title.trim(),desc:n.desc,budget:n.budget,by:'me'});S.ui.nd=null;S.ui.tab.dealroom='board';addXP(10);save();render();toast('Posted to DealRoom')},
  openConvo:a=>{S.ui.open.convo=a;save();render()},
  dmSend:a=>{const el=$('#dm-in');const v=el&&el.value.trim();if(!v)return;S.convos[a].push({from:'me',t:v});autoReply(a);save();render()},
-  checkout:(arg)=>{const amount=Number(arg)||99;const email=prompt('Enter your email address for checkout:');if(!email)return;startVentraCheckout(email.trim(),amount);}
+  checkout:(arg)=>{const amount=PLANS[arg]||arg==='kit'?priceOf(arg).amt:Number(arg)||99;const email=prompt('Enter your email address for checkout:');if(!email)return;startVentraCheckout(email.trim(),amount);}
 };
 Object.assign(ACT,{
  growthAddTeam:()=>{const name=($('#growth-team-name')||{}).value.trim(),email=($('#growth-team-email')||{}).value.trim(),role=($('#growth-team-role')||{}).value||'Contributor';if(!name||!email){toast('Add a name and email');return}growthData().team.push({name,email,role,status:'Contact saved'});save();render();toast('Contact saved on this device')},

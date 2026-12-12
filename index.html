@@ -1808,7 +1808,7 @@ function loadSample(){
 }
 const ACT={
  authForgotView:()=>{S.ui.authMode='forgot';render()},
- authToggle:()=>{S.ui.authMode=S.ui.authMode==='signup'?'login':'login';render()},
+ authToggle:()=>{S.ui.authMode=S.ui.authMode==='login'?'signup':'login';render()},
  forgotPassword:async()=>{
    const email=($('#auth-email')||{}).value?.trim().toLowerCase()||'';
    if(!email){const e=$('#auth-error');if(e){e.textContent='Enter your email address.';e.style.display='block'}return;}

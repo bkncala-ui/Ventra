@@ -402,6 +402,36 @@ const NAME_PREFIX=[['Aura','a distinct glow'],['Vanta','deep and confident'],['L
 const NAME_SUFFIX=[['ly','light and modern'],['ora','smooth and global'],['ify','action and change'],['works','honest craft'],['lab','testing and care'],['co','friendly and simple'],['ia','a place or a world'],['ton','solid and established'],['hub','a meeting point'],['ra','short and memorable']];
 /* ===== STATE & HELPERS ===== */
 const KEY='ventra.v1';
+const API_BASE = 'https://ventra-backend-9094.onrender.com/api';
+const AUTH = { token: localStorage.getItem('ventra.authToken') || '', user: null, ready: false };
+let accountSaveTimer = null;
+function authHeaders(){ return { 'Content-Type':'application/json', ...(AUTH.token ? { 'Authorization':'Bearer '+AUTH.token } : {}) }; }
+async function saveAccountData(){
+  if(!AUTH.token || !AUTH.user) return false;
+  try {
+    const res = await fetch(API_BASE+'/auth/me/data',{method:'PUT',headers:authHeaders(),body:JSON.stringify({
+      onboarding:{completed:!!S.dna,answers:S.ob&&S.ob.data||{}},
+      businessData:{dna:S.dna||null,state:S},
+      learningData:{lessons:S.lessons||{},xp:S.xp||0},
+      buildData:{build:S.buildData||{}},profitLabData:{profitLab:S.profitLabData||{}},marketData:{market:S.market||{}}
+    })});
+    if(!res.ok){console.error('Account data save failed:',await res.text());return false;}
+    return true;
+  } catch(err){console.error('Account data save error:',err);return false;}
+}
+async function loadAccount({useLocalState=false}={}){
+  if(!AUTH.token){AUTH.ready=true;return null;}
+  try {
+    const res=await fetch(API_BASE+'/auth/me',{headers:authHeaders()});
+    if(!res.ok){localStorage.removeItem('ventra.authToken');AUTH.token='';AUTH.user=null;S=defaultState();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}AUTH.ready=true;return null;}
+    const data=await res.json();AUTH.user=data.user||null;
+    const remoteState=AUTH.user&&AUTH.user.businessData&&AUTH.user.businessData.state;
+    if(remoteState&&typeof remoteState==='object'&&!Array.isArray(remoteState)){S=Object.assign(defaultState(),remoteState);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+    else if(useLocalState&&S.dna){await saveAccountData();}
+    else {S=defaultState();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+    AUTH.ready=true;return AUTH.user;
+  } catch(err){console.error('Account load error:',err);AUTH.ready=true;return null;}
+}
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Date(new Date().toDateString());
@@ -420,7 +450,7 @@ function defaultState(){return{dna:null,ob:{step:0,data:{capital:500,time:'1h',e
  market:{entry:{interest:0,ready:40,budget:0}},
  posts:[],likes:{},follows:{},connects:{},convos:{},deals:[],listings:[],interest:{},privacy:{bio:true,businesses:true,skills:true,achievements:true,xp:true,connections:false,services:true,opps:true},profile:{bio:'',site:'',social:'',offers:''},chat:[],customTasks:[],sub:null,payments:[],coachUse:{date:'',n:0},ui:{tab:{},filter:{},open:{}}}}
 let S=(function(){try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.ob)return Object.assign(defaultState(),v)}catch(e){}return defaultState()})();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(!AUTH.ready||!AUTH.token||!AUTH.user)return;clearTimeout(accountSaveTimer);accountSaveTimer=setTimeout(()=>{saveAccountData()},700)}
 function setPath(o,p,v){const k=p.split('.');let c=o;for(let i=0;i<k.length-1;i++){if(c[k[i]]==null||typeof c[k[i]]!=='object')c[k[i]]={};c=c[k[i]]}c[k[k.length-1]]=v}
 function getPath(o,p,def=''){try{const v=p.split('.').reduce((c,k)=>c[k],o);return v==null?def:v}catch(e){return def}}
 
@@ -891,23 +921,23 @@ const tabOf=(g,def)=>S.ui.tab[g]||def;
 
 /* ===== ROUTER & SHELL ===== */
 const NAV=[['Journey',[['home','Home'],['roadmap','Roadmap'],['academy','Academy']]],['Build',[['brand','Brand Studio'],['health','Business Health'],['market','Your Market'],['growth','Growth Suite']]],['Connect',[['network','Network'],['marketplace','Marketplace'],['dealroom','DealRoom'],['match','VENTRA Match']]],['Coach',[['coach','Your Mentor'],['premium','Premium'],['profile','Profile'],['business','Business page']]]];
-function curRoute(){const h=(location.hash||'').slice(1);const [base,...r]=h.split('-');const id=r.join('-');let route=base||(S.dna?'home':'landing');if(!S.dna&&!['landing','onboard'].includes(route))route='landing';if(S.dna&&route==='landing')route='home';return{route,id}}
+function curRoute(){const h=(location.hash||'').slice(1);const [base,...r]=h.split('-');const id=r.join('-');let route=base||(S.dna?'home':'landing');if(!S.dna&&!['landing','onboard','auth'].includes(route))route='landing';if(S.dna&&route==='landing')route='home';return{route,id}}
 function shell(inner,route){
   const sc=S.dna?healthScores():null;
   const NAVX=MEM.ownerUnlocked?NAV.map(([g,it])=>g==='Coach'?[g,it.concat([['payouts','Owner payouts']])]:[g,it]):NAV;const nav=NAVX.map(([g,items])=>`<div class="nav-group"><div class="eyebrow">${g}</div>${items.map(([r,l])=>{const bd=r==='dealroom'?Object.keys(S.convos).length:r==='health'?'':'';return`<a href="#${r}" ${route===r?'aria-current="page"':''} data-act="closeNav">${l}${bd?`<span class="badge">${bd}</span>`:''}</a>`}).join('')}</div>`).join('');
   const d=S.dna;
   return`<div class="app"><aside class="side" id="side" aria-label="Main navigation"><a class="brand" href="#home"><i>V</i>VENTRA</a><nav class="nav stack" style="gap:16px">${nav}</nav>
   <div class="side-foot"><div class="xpbox"><div class="row between small"><b>Level ${level()} · ${levelName()}</b><span class="mono">${S.xp} XP</span></div>${bar((S.xp%150)/150*100)}</div>
-  <div class="row"><button class="btn sm" data-act="theme">Toggle theme</button><button class="btn sm" data-act="resetAsk">Reset</button></div></div></aside>
+  <div class="row"><button class="btn sm" data-act="theme">Toggle theme</button><button class="btn sm" data-act="resetAsk">Reset</button>${AUTH.user?'<button class="btn sm" data-act="logout">Sign out</button>':''}</div></div></aside>
   <main class="main" id="main"><div class="topbar"><a class="brand" href="#home"><i>V</i>VENTRA</a><button class="btn sm" data-act="toggleNav" aria-label="Menu">Menu</button></div>${inner}</main></div>
   ${route!=='coach'?`<button class="btn primary fab" data-act="go" data-arg="coach">Ask Zuri</button>`:''}`;
 }
-function simpleShell(inner){return`<div style="max-width:920px;margin:0 auto;padding-block:20px 80px"><div class="row between" style="margin-bottom:8px"><a class="brand" href="#"><i>V</i>VENTRA</a><button class="btn sm" data-act="theme">Toggle theme</button></div>${inner}</div>`}
+function simpleShell(inner){return`<div style="max-width:920px;margin:0 auto;padding-block:20px 80px"><div class="row between" style="margin-bottom:8px"><a class="brand" href="#"><i>V</i>VENTRA</a><button class="btn sm" data-act="theme">Toggle theme</button>${AUTH.user?'<button class="btn sm" data-act="logout">Sign out</button>':''}</div>${inner}</div>`}
 let lastRoute='';
 function render(){
   const {route,id}=curRoute();const y=window.scrollY;const mi=$('#mentor-in');const miv=mi?mi.value:'';const ae=document.activeElement;const aid=ae&&ae.id,ss=ae&&ae.selectionStart,se=ae&&ae.selectionEnd;
   let html;
-  const V={landing:vLanding,onboard:vOnboard,home:vHome,roadmap:vRoadmap,academy:vAcademy,market:vMarket,brand:vBrand,health:vHealth,network:vNetwork,marketplace:vMarketplace,dealroom:vDealroom,match:vMatch,profile:vProfile,business:vBusiness,growth:vGrowth,coach:vMentor,premium:vPremium,payouts:vPayouts};
+  const V={landing:vLanding,auth:vAuth,onboard:vOnboard,home:vHome,roadmap:vRoadmap,academy:vAcademy,market:vMarket,brand:vBrand,health:vHealth,network:vNetwork,marketplace:vMarketplace,dealroom:vDealroom,match:vMatch,profile:vProfile,business:vBusiness,growth:vGrowth,coach:vMentor,premium:vPremium,payouts:vPayouts};
   const fn=V[route]||vHome;
   const inner=fn(id);
   html=(route==='landing'||route==='onboard')?simpleShell(inner):shell(inner,route);
@@ -917,12 +947,18 @@ function render(){
   const ch=$('.chat');if(ch)ch.scrollTop=ch.scrollHeight;const mi2=$('#mentor-in');if(mi2&&miv)mi2.value=miv;if(aid&&!$('#modal .modal')){const n=document.getElementById(aid);if(n&&n!==document.activeElement){n.focus();try{if(ss!=null)n.setSelectionRange(ss,se)}catch(e){}}}
 }
 
+function vAuth(){
+  const mode=S.ui.authMode||'login';
+  return '<div class="card lift" style="max-width:480px;margin:40px auto"><div style="text-align:center;margin-bottom:24px"><div class="eyebrow">VENTRA ACCOUNT</div><h1>'+(mode==='login'?'Welcome back':'Create your account')+'</h1><p class="muted">'+(mode==='login'?'Log in to continue building your business.':'Create your account and keep your progress saved.')+'</p></div><div class="stack">'+
+    (mode==='signup'?'<label class="small">Name<input class="input" id="auth-name" autocomplete="name" placeholder="Your name"></label>':'')+
+    '<label class="small">Email<input class="input" id="auth-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label class="small">Password<input class="input" id="auth-password" type="password" autocomplete="'+(mode==='login'?'current-password':'new-password')+'" placeholder="At least 6 characters"></label><div id="auth-error" class="small" style="color:var(--danger);display:none"></div><button class="btn primary" data-act="authSubmit">'+(mode==='login'?'Log in':'Create account')+'</button><button class="btn ghost" data-act="authToggle">'+(mode==='login'?"Don't have an account? Sign up":'Already have an account? Log in')+'</button></div></div>';
+}
 /* ===== LANDING ===== */
 function vLanding(){
   const verbs=[['LEARN','how business works'],['BUILD','your business, step by step'],['UNDERSTAND','your market'],['CREATE','your brand'],['FIND','opportunities'],['MEET','entrepreneurs'],['FIND','partners'],['MAKE','deals'],['SELL','services'],['GROW','your business']];
   return`<section class="hero"><div class="stack" style="gap:16px"><span class="eyebrow">The entrepreneur ecosystem</span><h1>An entrepreneurship school, business toolkit, marketplace and network in one place.</h1>
   <p class="lead">VENTRA starts by learning your business: your idea, goal, budget, time and experience. Your coach, roadmap, market feed, brand tools and connections are then built around you.</p>
-  <div class="row"><button class="btn primary" data-act="go" data-arg="onboard">Start your business interview</button><button class="btn" data-act="loadSample">Explore with a sample business</button></div></div>
+  <div class="row"><button class="btn primary" data-act="go" data-arg="auth">Create your VENTRA account</button><button class="btn" data-act="loadSample">Explore with a sample business</button></div></div>
   <div class="verbs">${verbs.map(v=>`<div><b>${v[0]}</b>${v[1]}</div>`).join('')}</div>
   <div class="grid g4"><div class="card flat"><h3>School</h3><p class="muted small">Lessons ordered for your stage and weak spots.</p></div><div class="card flat"><h3>Business builder</h3><p class="muted small">Roadmap, daily missions, deadlines, health score.</p></div><div class="card flat"><h3>Marketplace</h3><p class="muted small">Services, suppliers, opportunities and DealRoom.</p></div><div class="card flat"><h3>Network</h3><p class="muted small">Share progress, follow, connect and message.</p></div></div>
   <div class="card"><h3>The loop VENTRA follows with you</h3><div class="chips" style="align-items:center">${LOOP.map((l,i)=>`<span class="tag acc">${l}</span>${i<7?'<span class="muted">→</span>':''}`).join('')}<span class="muted">↺ learn again</span></div></div>
@@ -1761,6 +1797,21 @@ function loadSample(){
   save();render();
 }
 const ACT={
+ authToggle:()=>{S.ui.authMode=S.ui.authMode==='signup'?'login':'signup';render()},
+ authSubmit:async()=>{
+   const mode=S.ui.authMode||'login', email=($('#auth-email')||{}).value?.trim().toLowerCase()||'', password=($('#auth-password')||{}).value||'', name=($('#auth-name')||{}).value?.trim()||'';
+   if(!email||!password||(mode==='signup'&&!name)){toast('Please complete all fields.');return;}
+   if(password.length<6){toast('Password must be at least 6 characters.');return;}
+   try{
+     const res=await fetch(API_BASE+'/auth/'+(mode==='signup'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mode==='signup'?{name,email,password}:{email,password})});
+     const data=await res.json();
+     if(!res.ok){const e=$('#auth-error');if(e){e.textContent=data.message||'Authentication failed.';e.style.display='block'}return;}
+     AUTH.token=data.token;AUTH.user=data.user||null;localStorage.setItem('ventra.authToken',AUTH.token);
+     await loadAccount({useLocalState:mode==='signup'});
+     go(S.dna?'home':'onboard');render();
+   }catch(err){console.error('Authentication error:',err);const e=$('#auth-error');if(e){e.textContent='Could not connect to VENTRA. Please try again.';e.style.display='block'}}
+ },
+ logout:()=>{clearTimeout(accountSaveTimer);localStorage.removeItem('ventra.authToken');AUTH.token='';AUTH.user=null;AUTH.ready=true;S=defaultState();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}location.hash='';render()},
  go:a=>{go(a)},
  theme:()=>{const r=document.documentElement;const cur=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');const n=cur==='dark'?'light':'dark';r.setAttribute('data-theme',n);try{localStorage.setItem('ventra.theme',n)}catch(e){}},
  toggleNav:()=>{$('#side').classList.toggle('open')},closeNav:()=>{const s=$('#side');if(s)s.classList.remove('open')},
@@ -1877,8 +1928,8 @@ document.addEventListener('change',e=>{const el=e.target;if(el.dataset.rerender!
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='mentor-in')ACT.mentorSendBtn();if(e.key==='Enter'&&e.target.id==='code-in')ACT.submitCode();if(e.key==='Enter'&&e.target.id==='pin-in')pinSubmit();if(e.key==='Enter'&&e.target.id==='dm-in'){const b=document.querySelector('[data-act="dmSend"]');if(b)b.click()}if(e.key==='Escape')closeModal()});
 window.addEventListener('hashchange',()=>{ACT.closeNav();render()});
 try{const t=localStorage.getItem('ventra.theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}
-render();initDB();
-const VENTRA_API = 'http://localhost:5000'; // Replace with your live cloud backend URL when hosting online
+loadAccount().then(()=>{render();initDB()});
+const VENTRA_API = 'https://ventra-backend-9094.onrender.com';
 
 async function startVentraCheckout(email, amountInZar = 99) {
   const res = await fetch(`${VENTRA_API}/api/payments/initialize`, {

@@ -449,7 +449,7 @@ function defaultState(){return{dna:null,ob:{step:0,data:{capital:500,time:'1h',e
  growth:{profit:{price:250,cost:90,fixed:3500,sales:40,target:10000},team:[],opportunities:[],customers:[],proof:{evidence:'',milestones:''},marketing:{goal:'Get enquiries',offer:'',budget:250,copy:''},review:{wins:'',blockers:'',next:'',saved:''},toolkit:{}},brand:{plan:'free',unlocked:false,used:0,tab:'names',form:{style:'Premium',feeling:'Trust',palettes:[0],font:'modern',types:['combination','wordmark'],symbol:'hex',likes:'',dislikes:'',sloganStyle:'Professional',checkName:''},names:[],favNames:[],slogans:[],favSlogans:[],concepts:[],gen:0,sel:null,saved:[],kit:null},
  market:{entry:{interest:0,ready:40,budget:0}},
  posts:[],likes:{},follows:{},connects:{},convos:{},deals:[],listings:[],interest:{},privacy:{bio:true,businesses:true,skills:true,achievements:true,xp:true,connections:false,services:true,opps:true},profile:{bio:'',site:'',social:'',offers:''},chat:[],customTasks:[],sub:null,payments:[],coachUse:{date:'',n:0},ui:{tab:{},filter:{},open:{}}}}
-function mergeState(defaults,saved){if(!saved||typeof saved!=='object'||Array.isArray(saved))return defaults;for(const [key,value] of Object.entries(saved)){const base=defaults[key];if(Array.isArray(base)){if(Array.isArray(value))defaults[key]=value}else if(base&&typeof base==='object'){if(value&&typeof value==='object'&&!Array.isArray(value))defaults[key]=mergeState(base,value)}else if(value!==undefined){defaults[key]=value}}return defaults}
+function mergeState(defaults,saved){if(!saved||typeof saved!=='object'||Array.isArray(saved))return defaults;for(const [key,value] of Object.entries(saved)){const base=defaults[key];if(Array.isArray(base)){if(Array.isArray(value))defaults[key]=value;continue}if(base&&typeof base==='object'){if(value&&typeof value==='object'&&!Array.isArray(value))defaults[key]=mergeState(base,value);continue}if(base===null){if(value===null||(value&&typeof value==='object'&&!Array.isArray(value)))defaults[key]=value;continue}if(base===undefined||typeof value===typeof base)defaults[key]=value}return defaults}
 let S=(function(){try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.ob)return mergeState(defaultState(),v)}catch(e){}return defaultState()})();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(!AUTH.ready||!AUTH.token||!AUTH.user)return;clearTimeout(accountSaveTimer);accountSaveTimer=setTimeout(()=>{saveAccountData()},700)}
 function setPath(o,p,v){const k=p.split('.');let c=o;for(let i=0;i<k.length-1;i++){if(c[k[i]]==null||typeof c[k[i]]!=='object')c[k[i]]={};c=c[k[i]]}c[k[k.length-1]]=v}
@@ -940,8 +940,13 @@ function render(){
   let html;
   const V={landing:vLanding,auth:vAuth,reset:vReset,onboard:vOnboard,home:vHome,roadmap:vRoadmap,academy:vAcademy,market:vMarket,brand:vBrand,health:vHealth,network:vNetwork,marketplace:vMarketplace,dealroom:vDealroom,match:vMatch,profile:vProfile,business:vBusiness,growth:vGrowth,coach:vMentor,premium:vPremium,payouts:vPayouts};
   const fn=V[route]||vHome;
-  const inner=fn(id);
-  html=(route==='landing'||route==='onboard'||route==='auth'||route==='reset')?simpleShell(inner):shell(inner,route);
+  try{
+    const inner=fn(id);
+    html=(route==='landing'||route==='onboard'||route==='auth'||route==='reset')?simpleShell(inner):shell(inner,route);
+  }catch(err){
+    console.error('VENTRA section render failed:',route,err);
+    html=simpleShell('<div class="card lift" style="max-width:640px;margin:40px auto"><h1>This section could not open</h1><p class="muted">VENTRA hit a problem loading this section. Your account data is kept. Go Home and try again.</p><a class="btn primary" href="#home">Go to Home</a></div>');
+  }
   $('#root').innerHTML=html;
   document.title='VENTRA';
   if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route}else window.scrollTo(0,y);
@@ -1117,7 +1122,7 @@ function vMarket(){
 /* ===== BRAND STUDIO ===== */
 function logoBox(c,opts={}){const wm=!entitled('export')&&!opts.nowm;return`<div class="logo-box">${logoSVG(c,opts)}${wm?'<div class="wm">PREVIEW</div>':''}</div>`}
 function vBrand(){
-  const B=S.brand,f=B.form,d=D(),t=tabOf('brand','brief');const left=gensLeft();const P=PLANS[B.plan];
+  const B=S.brand,f=B.form,d=D(),t=tabOf('brand','brief');const left=gensLeft();const P=PLANS[B.plan]||PLANS.free;
   const usage=`<div class="card flat row between" style="margin-bottom:14px"><div><b>${P.n} plan</b> <span class="muted small">· ${left===Infinity?'Unlimited generations':left+' of '+P.gens+' generations left'}</span></div><div class="row">${B.unlocked&&B.plan==='free'?'<span class="tag good">Kit unlocked</span>':''}${btn('pricing','','Plans','sm')}</div></div>`;
   let body='';
   if(t==='brief'){

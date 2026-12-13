@@ -429,6 +429,7 @@ async function loadAccount({useLocalState=false}={}){
     if(remoteState&&typeof remoteState==='object'&&!Array.isArray(remoteState)){S=mergeState(defaultState(),remoteState);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
     else if(useLocalState&&S.dna){await saveAccountData();}
     else {S=defaultState();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+    if(AUTH.user&&AUTH.user.founderAccess){S.brand.plan='vip';S.brand.used=0;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
     AUTH.ready=true;return AUTH.user;
   } catch(err){console.error('Account load error:',err);AUTH.ready=true;return null;}
 }
@@ -1297,7 +1298,6 @@ function editDNA(){
 const H_FREE='4f6ed2b659701a013d6667583b186802449eb3a8fee4d22d9108f955df7742cd';
 const H_OWN='4bb0c35aa7d3f6f5d7ed43e5bd7093cf74b80720a0493d76b2723db546a39a73';
 const H_PIN='a8827219369837b63f048ecad1fdce5152e662858b1e85abd059600064da3442';
-const FREE_SLOTS=5;
 let DBH=null,UID=null,USR=null;
 const MEM={ownerUnlocked:false,payout:null,payoutLoaded:false,pinFails:0,lockUntil:0};
 const isPaid=()=>S.brand.plan!=='free';
@@ -1316,28 +1316,27 @@ function activateVip(){S.brand.plan='vip';S.brand.used=0;save();render()}
 async function tryCode(raw){
   const c=String(raw||'').trim().toUpperCase();if(c.length<4||c.length>12)return false;
   const h=await sha('ventra:code:'+c);if(!h)return false;
-  if(h===H_FREE){await redeemFree();return true}
+  if(h===H_FREE){redeemFree(c);return true}
   if(h===H_OWN){await ownerStart();return true}
   return false;
 }
-async function redeemFree(){
-  if(!DBH||!UID){toast('Access codes need the shared store. Open this page while signed in.');return}
+let pendingAccessCode='';
+function redeemFree(code){
+  if(!AUTH.token||!AUTH.user){toast('Sign in to redeem your access code.');return}
+  pendingAccessCode=String(code||'').trim().toUpperCase();
+  openModal(`<div class="stack"><h2>One more check</h2><p class="muted small">Type <b>vent26</b> to verify this access request.</p><input class="input" id="verify-code-in" type="password" autocomplete="off" placeholder="Verification phrase" style="max-width:240px"><p class="small" id="verify-code-err" style="color:var(--bad);min-height:1.2em" role="alert"></p><div class="row"><button class="btn primary" data-act="completeCodeVerification">Verify</button><button class="btn" data-act="closeModal">Cancel</button></div></div>`);
+  setTimeout(()=>{const e=$('#verify-code-in');if(e)e.focus()},50);
+}
+async function completeCodeVerification(){
+  const el=$('#verify-code-in'),err=$('#verify-code-err');if(!el)return;
+  if(el.value.trim().toLowerCase()!=='vent26'){if(err)err.textContent='That verification phrase does not match.';el.value='';return}
+  if(!AUTH.token||!pendingAccessCode){if(err)err.textContent='Sign in again, then retry.';return}
   try{
-    const col=DBH.collection('redeem');const snap=await col.get();
-    const mine=snap.docs.find(d=>d.exists&&d.data()&&d.data().uid===UID);
-    if(mine){activateVip();toast('You already have founder access');return}
-    const taken=snap.docs.filter(d=>d.exists&&d.data()&&d.data().uid).length;
-    if(taken>=FREE_SLOTS){toast('That code is no longer available.');return}
-    for(let i=1;i<=FREE_SLOTS;i++){
-      const ref=DBH.doc('redeem/s'+i);
-      const a=await ref.acquire({holder:UID,ttlMs:4000});if(!a.acquired)continue;
-      const cur=await ref.get();if(cur.exists&&cur.data()&&cur.data().uid)continue;
-      await ref.set({uid:UID,at:new Date().toISOString()});
-      const v=await ref.get();
-      if(v.exists&&v.data().uid===UID){activateVip();toast('Founder access unlocked: every feature, free');return}
-    }
-    toast('That code is no longer available.');
-  }catch(e){toast('Your access level cannot claim a code here. Ask the owner for Contributor access.')}
+    const res=await fetch(API_BASE+'/auth/redeem-access-code',{method:'POST',headers:authHeaders(),body:JSON.stringify({code:pendingAccessCode,verification:el.value.trim()})});
+    const data=await res.json();
+    if(!res.ok){if(err)err.textContent=data.message||'Could not verify access.';return}
+    pendingAccessCode='';if(AUTH.user)AUTH.user.founderAccess=true;closeModal();activateVip();toast('Founder access unlocked');
+  }catch(e){if(err)err.textContent='Could not reach Ventra. Please try again.'}
 }
 async function ownerStart(){
   const owner=USR?await USR.isOwner():false;
@@ -1907,6 +1906,7 @@ const ACT={
  pricing:()=>openPricing(),checkout:a=>openCheckout(a),pay:a=>pay(a),cycle:a=>{S.ui.cycle=a;save();render()},
  cancelSub:()=>{if(!isVip()){S.brand.plan='free';S.brand.used=0}if(S.sub)S.sub.plan='';save();render();toast('Subscription cancelled')},removeCard:()=>{S.sub=null;save();render()},
  submitCode:async()=>{const el=$('#code-in');const v=el&&el.value;if(!v)return;el.value='';if(!(await tryCode(v)))toast('Code not recognised.')},
+ completeCodeVerification:()=>completeCodeVerification(),
  pinSubmit:()=>pinSubmit(),savePayout:()=>savePayout(),lockOwner:()=>{MEM.ownerUnlocked=false;go('coach')},
  checkName:()=>{const el=$('#brand-form-checkName');S.brand.checked=(el&&el.value||'').trim();S.brand.form.checkName=S.brand.checked;save();render()},
  /* network */
@@ -1956,7 +1956,7 @@ document.addEventListener('input',e=>{
   save();if(el.dataset.live==='render')render();
 });
 document.addEventListener('change',e=>{const el=e.target;if(el.dataset.rerender!=null&&el.dataset.bind)render()});
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='mentor-in')ACT.mentorSendBtn();if(e.key==='Enter'&&e.target.id==='code-in')ACT.submitCode();if(e.key==='Enter'&&e.target.id==='pin-in')pinSubmit();if(e.key==='Enter'&&e.target.id==='dm-in'){const b=document.querySelector('[data-act="dmSend"]');if(b)b.click()}if(e.key==='Escape')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='mentor-in')ACT.mentorSendBtn();if(e.key==='Enter'&&e.target.id==='code-in')ACT.submitCode();if(e.key==='Enter'&&e.target.id==='pin-in')pinSubmit();if(e.key==='Enter'&&e.target.id==='verify-code-in')completeCodeVerification();if(e.key==='Enter'&&e.target.id==='dm-in'){const b=document.querySelector('[data-act="dmSend"]');if(b)b.click()}if(e.key==='Escape')closeModal()});
 window.addEventListener('hashchange',()=>{ACT.closeNav();render()});
 try{const t=localStorage.getItem('ventra.theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}
 loadAccount().then(()=>{render();initDB()});
